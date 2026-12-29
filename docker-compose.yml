@@ -1,0 +1,46 @@
+services:
+  redis:
+    image: redis:7-alpine
+    command: ["redis-server", "--appendonly", "yes"]
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  coordinator:
+    build: .
+    command: ["./scheduler", "coordinator"]
+    environment:
+      REDIS_ADDR: redis:6379
+      HTTP_ADDR: :8080
+      MAX_ATTEMPTS: 3
+    ports:
+      - "8080:8080"
+    depends_on:
+      redis:
+        condition: service_healthy
+
+  worker:
+    build: .
+    command: ["./scheduler", "worker"]
+    environment:
+      REDIS_ADDR: redis:6379
+      COORDINATOR_URL: http://coordinator:8080
+      WORKER_ID: worker-compose-1
+      POLL_INTERVAL: 1s
+      HEARTBEAT_INTERVAL: 5s
+      JOB_TIMEOUT: 30s
+    depends_on:
+      redis:
+        condition: service_healthy
+      coordinator:
+        condition: service_started
+    restart: unless-stopped
+
+volumes:
+  redis_data:
